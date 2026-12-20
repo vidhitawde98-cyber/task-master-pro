@@ -1,12 +1,12 @@
 # Task Master Pro
 
-Task Master Pro is a full-stack student productivity application designed to help users organise their daily tasks, manage focus sessions and track their productivity progress.
+Task Master Pro is a full-stack student productivity application designed to help users organise daily tasks, manage focus sessions and track their productivity.
 
-I built this project using the MERN stack (MongoDB, Express.js, React.js and Node.js). It combines task management with productivity features such as Pomodoro sessions, progress tracking, XP, levels and daily streaks.
+Built using the MERN stack (MongoDB, Express.js, React.js and Node.js), the application combines task management with productivity features such as Pomodoro sessions, progress tracking, XP, levels and daily streaks.
 
 ## Features
 
-- **User Authentication:** Register and log in securely using password hashing and JWT authentication.
+- **User Authentication:** User registration and login using password hashing and JWT authentication.
 - **Task Management:** Create, edit, complete, restore and soft-delete tasks.
 - **Task Organisation:** Organise tasks by category, priority and due date.
 - **Search and Filters:** Search, sort and filter tasks into All, Active and Done views.
@@ -28,40 +28,39 @@ I built this project using the MERN stack (MongoDB, Express.js, React.js and Nod
 | Database | MongoDB, Mongoose |
 | Authentication | JWT, bcryptjs |
 | Testing and Code Quality | Node.js test runner, ESLint |
-| Development Tools | VS Code, Code0 |
+| Development Tools | Visual Studio Code, Code0 |
 
 ## Application Architecture
 
-The application follows a client-server architecture.
+The application follows a client-server architecture. The React frontend communicates with the Express backend through HTTP requests. The backend handles authentication, request validation and application logic, while MongoDB stores user and productivity data.
 
 ```text
-             User
-              |
-              v
-       React Frontend
-       (Vite + React)
-              |
-              | HTTP requests
-              | JWT authentication
-              v
-       Express.js API
-         (Node.js)
-              |
-       Authentication
-        and Validation
-              |
-              v
-          Mongoose
-              |
-              v
-           MongoDB
+                 User
+                  |
+                  v
+           React Frontend
+             (Vite)
+                  |
+          HTTP API Requests
+          JWT Authentication
+                  |
+                  v
+           Express.js API
+             (Node.js)
+                  |
+        Authentication and
+            Validation
+                  |
+                  v
+              Mongoose
+                  |
+                  v
+              MongoDB
 ```
 
-**Frontend:** Handles the user interface, task interactions, Pomodoro timer, calendar and productivity dashboards.
-
-**Backend:** Provides REST API endpoints, handles authentication, validates requests and processes task and productivity-related operations.
-
-**Database:** MongoDB stores user accounts, tasks and productivity-related information. Mongoose is used for database models and queries.
+- **Frontend:** Handles the user interface, task interactions, Pomodoro timer, calendar and productivity dashboards.
+- **Backend:** Provides REST API endpoints, handles authentication, validates requests and processes task and productivity-related operations.
+- **Database:** MongoDB stores user accounts, tasks and productivity-related information. Mongoose is used for database models and queries.
 
 ## Project Structure
 
@@ -81,6 +80,18 @@ Task-Master-Pro/
 │   ├── server.js
 │   ├── package.json
 │   └── .env.example
+├── screenshots/
+│   ├── register.png
+│   ├── login.png
+│   ├── dashboard1.png
+│   ├── add_task.png
+│   ├── task_list.png
+│   ├── edit_task.png
+│   ├── focus_session.png
+│   ├── pomodoro.png
+│   ├── battle_mode.png
+│   ├── report.png
+│   └── report2.png
 ├── .gitignore
 └── README.md
 ```
@@ -110,7 +121,7 @@ npm install
 
 Create a `.env` file inside the `server` directory using `.env.example` as a reference.
 
-Configure the following environment variables:
+Configure the environment variables:
 
 ```env
 MONGO_URI=mongodb://127.0.0.1:27017/taskmaster
@@ -138,9 +149,7 @@ npm run dev
 
 Open the application at:
 
-```text
-http://localhost:5173
-```
+`http://localhost:5173`
 
 The Vite development server proxies API requests to the backend.
 
@@ -178,23 +187,21 @@ All routes except signup and login require a valid bearer token unless otherwise
 
 ## Testing and Debugging
 
-I manually tested the major application workflows during development.
+The following application workflows were manually tested during development:
 
-| Test area | What was checked |
+| Test Area | Verification |
 |---|---|
 | Registration | Creating a new user account |
 | Login | Logging in with valid credentials |
-| User data separation | Checking that separate accounts display their own data |
-| Task management | Creating, editing and completing tasks |
-| Task deletion | Soft-deleting and restoring tasks |
-| XP and streaks | Checking productivity progress updates |
+| User Data Separation | Verifying that separate accounts display their own data |
+| Task Management | Creating, editing and completing tasks |
+| Task Deletion | Soft-deleting and restoring tasks |
+| XP and Streaks | Checking productivity progress updates |
 | Pomodoro | Checking focus session functionality |
 | Reports | Checking monthly productivity statistics |
 | Database | Checking stored task records and deleted-task behaviour |
 
-The application was also developed with a Node.js test runner and ESLint scripts.
-
-*Note: Automated test results should be added after running the test commands on the final version.*
+The project also includes a Node.js test runner and ESLint scripts for testing and code quality checks.
 
 ## Security and Configuration
 
@@ -209,79 +216,89 @@ The application was also developed with a Node.js test runner and ESLint scripts
 
 ## Screenshots
 
-### Login and Register
+### Login and Registration
+
 ![Register](screenshots/register.png)
+
 ![Login](screenshots/login.png)
 
-### Dashboard
+### Dashboard and Task Management
+
 ![Task Master Pro Dashboard](screenshots/dashboard1.png)
+
 ![Add Task](screenshots/add_task.png)
+
 ![Task List](screenshots/task_list.png)
+
 ![Edit Task](screenshots/edit_task.png)
+
 ![Focus Session Settings](screenshots/focus_session.png)
 
 ### Pomodoro Timer
+
 ![Pomodoro Timer](screenshots/pomodoro.png)
 
 ### Battle Mode
+
 ![Battle Mode](screenshots/battle_mode.png)
 
 ### Calendar and Reports
-![Productivity Reports](screenshots/report.png)
-![Productivity Reports](screenshots/report2.png)
 
+![Productivity Reports](screenshots/report.png)
+
+![Detailed Productivity Reports](screenshots/report2.png)
+
+## Sample Report
+
+A sample monthly report generated by Task Master Pro is available below.
+
+[View October 2025 Sample Report (PDF)](sample-report/Task_Report_Vidhi_Tawde_October_2025.html.pdf)
 
 ## AI Development Experience – Code0
 
-I used the Code0 VS Code extension during development to understand parts of the existing application, review implementation details and assist with debugging.
-
-One confirmed activity was using Code0 to understand the backend authentication flow.
+The Code0 VS Code extension was used during development to understand the existing application, review implementation details and assist with debugging.
 
 ### Code0 Development Activities
 
-**Activity 1 – Understanding the Login API**
+**1. Understanding the Login API**
 
 - Used Code0 to explain the `/api/auth/login` route in `server/server.js`.
 - Reviewed how the client sends email and password to the backend.
 - Independently checked the user lookup and password comparison logic.
-- Outcome: Better understanding of the login request and authentication flow.
+- **Outcome:** Improved understanding of the login request and authentication flow.
 
-**Activity 2 – Password Hashing**
+**2. Understanding Password Hashing**
 
-- Code0 helped explain the use of `bcrypt.hash` during registration.
+- Used Code0 to understand the use of `bcrypt.hash` during registration.
 - Reviewed the salt-round parameter and how password hashes are stored.
 - Independently checked the signup implementation.
-- Outcome: Better understanding of password storage and verification.
+- **Outcome:** Improved understanding of password storage and verification.
 
-**Activity 3 – JWT Authentication**
+**3. Understanding JWT Authentication**
 
 - Used Code0 to understand how JWT tokens are generated and verified.
 - Reviewed the `authenticateToken` middleware and protected API routes.
 - Independently checked how the authorization header is processed.
-- Outcome: Better understanding of how authenticated requests are protected.
+- **Outcome:** Improved understanding of how authenticated requests are protected.
 
 ## Known Limitations and Future Improvements
 
-- The project currently runs locally and does not have a hosted live demo.
+- The application currently runs locally and does not have a hosted live demo.
 - MongoDB must be available for the backend to work.
-- The application requires local environment configuration before running.
-- Additional automated test coverage and production deployment can be considered as future improvements.
+- Local environment configuration is required before running the application.
+- Additional automated test coverage and production deployment are possible future improvements.
 
-## Current Project Status
+## Getting Started
 
-Task Master Pro is maintained as a source-code submission for review and local execution.
+Launch the application locally by following the Installation and Setup instructions.
+
+New users can register through the application to create their own account and start using Task Master Pro.
+
+## Project Status
+
+Task Master Pro is available as a public GitHub repository for source-code review and local execution.
 
 **GitHub Repository:**  
 https://github.com/vidhitawde98-cyber/task-master-pro
 
 **Live Demo:** Not deployed.
-
-## Demo Login
-
-The application currently runs locally.
-
-For evaluation, you can create a new account using the registration page.
-
-email - vidhitawde0@gmail.com
-password- 12345678
-suggested- download report of October 2025 from report section
