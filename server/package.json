@@ -1,5 +1,5 @@
 {
-  "name": "server",
+  "name": "task-master-pro-server",
   "version": "1.0.0",
   "description": "Task Master Pro API (Express + MongoDB)",
   "main": "server.js",
@@ -24,6 +24,6 @@
     "nodemon": "^3.1.10"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=20.19.0"
   }
 }

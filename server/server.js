@@ -13,22 +13,46 @@ const JWT_SECRET = process.env.JWT_SECRET;
 
 // Fail fast with a clear message instead of running with an insecure default secret.
 if (!MONGO_URI || !JWT_SECRET) {
-  console.error("❌ Missing MONGO_URI or JWT_SECRET. Copy server/.env.example to server/.env and fill in both values (on Render, add them under Environment).");
+  console.error("❌ Missing MONGO_URI or JWT_SECRET. Copy server/.env.example to server/.env and fill in both values.");
+  process.exit(1);
+}
+if (Buffer.byteLength(JWT_SECRET, "utf8") < 32) {
+  console.error("❌ JWT_SECRET must be at least 32 characters. Generate a new random secret and update server/.env.");
   process.exit(1);
 }
 
 const app = express();
 app.disable("x-powered-by");
-app.set("trust proxy", 1); // on Render the real visitor IP arrives via one proxy
+// Baseline response headers for an API that does not serve HTML pages.
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  next();
+});
+app.set("trust proxy", process.env.TRUST_PROXY === "1" ? 1 : false); // Enable only behind one trusted reverse proxy.
 
-// CLIENT_URL (optional): the website address(es) allowed to call this API, comma separated.
-// Leave it empty while developing; set it on the live server, e.g. https://my-tasks.netlify.app
-const allowedOrigins = (process.env.CLIENT_URL || "")
+// Allow only explicitly configured browser origins. In local development, default
+// to the Vite dev server; in production, an empty CLIENT_URL allows no browser origin.
+const configuredOrigins = (process.env.CLIENT_URL || "")
   .split(",")
-  .map(o => o.trim().replace(/\/$/, ""))
+  .map(origin => origin.trim().replace(/\/$/, ""))
   .filter(Boolean);
-app.use(cors(allowedOrigins.length ? { origin: allowedOrigins } : undefined));
-app.use(express.json());
+const allowedOrigins = configuredOrigins.length
+  ? configuredOrigins
+  : (process.env.NODE_ENV === "production" ? [] : [
+      "http://localhost:5173",
+      "http://127.0.0.1:5173"
+    ]);
+app.use(cors({
+  origin(origin, callback) {
+    if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
+    return callback(null, false);
+  },
+  optionsSuccessStatus: 204
+}));
+app.use(express.json({ limit: "100kb" }));
 
 // Slow down password guessing and account spam.
 const tooMany = { error: "Too many attempts. Please wait a few minutes and try again." };
@@ -63,6 +87,7 @@ const TASK_CATEGORIES = ["study", "assignment", "revision", "reading", "project"
 const xpFor = (priority) => (priority === "high" ? 30 : 10);
 const levelFor = (xp) => Math.floor(xp / 100) + 1;
 const BOSS_REWARDS = [50, 75, 100, 150, 200]; // Procrastination Dragon ... Ultimate Productivity Boss
+const BOSS_HIT_POINTS = [100, 150, 200, 250, 300];
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 // ---------- Schemas ----------
@@ -74,7 +99,13 @@ const userSchema = new mongoose.Schema({
   level: { type: Number, default: 1 },
   streak: { type: Number, default: 0 },
   lastActive: { type: Date, default: Date.now },
-  createdAt: { type: Date, default: Date.now }
+  createdAt: { type: Date, default: Date.now },
+  // Battle progress is stored server-side so the browser cannot invent damage or XP.
+  bossRewardsClaimed: { type: [Number], default: [] },
+  battleStartedAt: { type: Date, default: null },
+  battleBossIndex: { type: Number, default: 1 },
+  battleBossHP: { type: Number, default: 100 },
+  battleUsedTaskIds: [{ type: mongoose.Schema.Types.ObjectId, ref: "Task" }]
 });
 const User = mongoose.model("User", userSchema);
 
@@ -112,7 +143,7 @@ const Report = mongoose.model("Report", reportSchema);
 
 // ---------- Helpers ----------
 // The browser sends its timezone offset (minutes, e.g. -330 for India) so "today" and
-// "this month" match what the user sees, even when the server runs in UTC (Render).
+// "this month" match what the user sees, even when the server runs in UTC.
 function getTz(req) {
   const n = parseInt(req.headers["x-tz-offset"], 10);
   return Number.isFinite(n) && Math.abs(n) <= 840 ? n : 0;
@@ -275,24 +306,25 @@ async function buildReport(userId, year, month, tz) {
   return Report.findOneAndUpdate(
     { userId, month, year },
     { $set: values },
-    { upsert: true, new: true, setDefaultsOnInsert: true }
+    { upsert: true, returnDocument: "after", setDefaultsOnInsert: true }
   );
 }
 
 // ---------- Auth middleware ----------
 function authenticateToken(req, res, next) {
   const authHeader = req.headers["authorization"];
-  const token = authHeader && authHeader.split(" ")[1];
+  const bearerMatch = typeof authHeader === "string" ? /^Bearer\s+(.+)$/i.exec(authHeader) : null;
+  const token = bearerMatch?.[1];
 
   if (!token) {
     return res.status(401).json({ error: "Access token required" });
   }
 
-  jwt.verify(token, JWT_SECRET, (err, user) => {
-    if (err) {
+  jwt.verify(token, JWT_SECRET, { algorithms: ["HS256"] }, (err, payload) => {
+    if (err || !payload || typeof payload.userId !== "string" || !mongoose.Types.ObjectId.isValid(payload.userId)) {
       return res.status(403).json({ error: "Invalid or expired token" });
     }
-    req.userId = user.userId;
+    req.userId = payload.userId;
     next();
   });
 }
@@ -604,22 +636,115 @@ app.get("/api/reports/:year/:month", authenticateToken, async (req, res) => {
 });
 
 // ---------- BATTLE MODE ----------
-// The reward amounts live on the server, so the client can only say WHICH boss was defeated.
-app.post("/api/user/boss-reward", authenticateToken, async (req, res) => {
+// The server owns battle progress. Only a task completed by this user after
+// starting the battle can deal damage, and a task can be used only once.
+app.post("/api/user/battle/start", authenticateToken, async (req, res) => {
   try {
-    const bossNumber = parseInt(req.body.bossIndex, 10);
-    if (!Number.isInteger(bossNumber) || bossNumber < 1 || bossNumber > BOSS_REWARDS.length) {
-      return res.status(400).json({ error: "Invalid boss" });
-    }
     const user = await User.findById(req.userId);
     if (!user) return res.status(404).json({ error: "User not found" });
 
-    user.xp += BOSS_REWARDS[bossNumber - 1];
-    user.level = levelFor(user.xp);
+    const claimed = user.bossRewardsClaimed || [];
+    const nextBossIndex = claimed.length + 1;
+    if (nextBossIndex > BOSS_REWARDS.length) {
+      return res.status(409).json({ error: "All Battle Mode bosses have already been defeated" });
+    }
+
+    user.battleStartedAt = new Date();
+    user.battleBossIndex = nextBossIndex;
+    user.battleBossHP = BOSS_HIT_POINTS[nextBossIndex - 1];
     await user.save();
-    res.json(publicUser(user, getTz(req)));
+
+    return res.json({
+      ...publicUser(user, getTz(req)),
+      battle: {
+        bossIndex: user.battleBossIndex,
+        bossHP: user.battleBossHP,
+        bossesDefeated: claimed.length
+      }
+    });
   } catch (error) {
-    res.status(500).json({ error: "Failed to save boss reward" });
+    console.error("Battle start error:", error);
+    return res.status(500).json({ error: "Could not start Battle Mode" });
+  }
+});
+
+app.post("/api/user/battle/task", authenticateToken, async (req, res) => {
+  try {
+    const taskId = req.body?.taskId;
+    if (typeof taskId !== "string" || !mongoose.Types.ObjectId.isValid(taskId)) {
+      return res.status(400).json({ error: "A valid task ID is required" });
+    }
+
+    const user = await User.findById(req.userId);
+    if (!user) return res.status(404).json({ error: "User not found" });
+    if (!user.battleStartedAt || user.battleBossIndex < 1 || user.battleBossIndex > BOSS_REWARDS.length) {
+      return res.status(409).json({ error: "Start a new Battle Mode session first" });
+    }
+
+    const task = await Task.findOne({
+      _id: taskId,
+      userId: req.userId,
+      done: true,
+      deleted: { $ne: true },
+      completedAt: { $gte: user.battleStartedAt }
+    });
+    if (!task) {
+      return res.status(400).json({ error: "Only a task completed after starting this battle can deal damage" });
+    }
+
+    const alreadyUsed = (user.battleUsedTaskIds || []).some(id => id.equals(task._id));
+    if (alreadyUsed) {
+      return res.status(409).json({ error: "This task has already been used in Battle Mode" });
+    }
+
+    const bossIndex = user.battleBossIndex;
+    const damage = task.priority === "high" ? 30 : task.priority === "medium" ? 20 : 10;
+    user.battleUsedTaskIds.push(task._id);
+    user.battleBossHP = Math.max(0, user.battleBossHP - damage);
+
+    let rewardGranted = false;
+    let reward = 0;
+    let bossDefeated = false;
+    let completedAllBosses = false;
+
+    if (user.battleBossHP === 0) {
+      bossDefeated = true;
+      reward = BOSS_REWARDS[bossIndex - 1];
+      user.bossRewardsClaimed.addToSet(bossIndex);
+      user.xp += reward;
+      user.level = levelFor(user.xp);
+      rewardGranted = true;
+
+      const nextBossIndex = bossIndex + 1;
+      if (nextBossIndex > BOSS_REWARDS.length) {
+        completedAllBosses = true;
+        user.battleStartedAt = null;
+        user.battleBossIndex = 0;
+        user.battleBossHP = 0;
+      } else {
+        user.battleBossIndex = nextBossIndex;
+        user.battleBossHP = BOSS_HIT_POINTS[nextBossIndex - 1];
+      }
+    }
+
+    await user.save();
+    return res.json({
+      ...publicUser(user, getTz(req)),
+      damage,
+      bossDefeated,
+      rewardGranted,
+      reward,
+      completedAllBosses,
+      battle: {
+        bossIndex: user.battleBossIndex,
+        bossHP: user.battleBossHP,
+        defeatedBossIndex: bossDefeated ? bossIndex : null,
+        bossesDefeated: (user.bossRewardsClaimed || []).length
+      }
+    });
+  } catch (error) {
+    console.error("Battle task error:", error);
+    return res.status(500).json({ error: "Could not update Battle Mode progress" });
   }
 });
 
@@ -627,6 +752,7 @@ app.post("/api/user/boss-reward", authenticateToken, async (req, res) => {
 app.use((req, res) => res.status(404).json({ error: "Route not found" }));
 app.use((err, req, res, next) => {
   if (err.type === "entity.parse.failed") return res.status(400).json({ error: "Invalid JSON in request" });
+  if (err.type === "entity.too.large") return res.status(413).json({ error: "Request body is too large" });
   console.error(err);
   res.status(500).json({ error: "Something went wrong" });
 });

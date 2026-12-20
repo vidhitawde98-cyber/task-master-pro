@@ -1,6 +1,21 @@
-node_modules
-dist
-.env
-.env.local
+# Dependencies and generated output
+node_modules/
+dist/
+coverage/
 *.log
+npm-debug.log*
+
+# Local secrets and environment files
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Local tooling / OS files
 .DS_Store
+.vscode/
+.idea/
+
+# Local audit exports (run npm audit when dependencies are installed)
+server/audit-*.json
+QA-FIXES.md

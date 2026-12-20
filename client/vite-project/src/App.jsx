@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 
 // Backend URL. Empty = same origin (local dev uses the Vite proxy to localhost:5000).
-// For the live site, set VITE_API_URL to your deployed backend URL (see README).
+// Leave VITE_API_URL empty for local development; Vite proxies /api to the backend.
 const API_BASE = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
 
 // ----- date helpers (due dates are saved as YYYY-MM-DD) -----
@@ -647,60 +647,61 @@ ${task.deleted ? `<div class="task-detail"><strong>Archived:</strong><span>${new
     }
   }
 
-  // Battle Mode Functions
-  function handleBattleTaskComplete(task) {
-    const damage = task.priority === "high" ? 30 : task.priority === "medium" ? 20 : 10;
-    const newBossHP = Math.max(0, bossHP - damage);
-    setBossHP(newBossHP);
-    setBattleTasksCompleted(prev => prev + 1);
-    showBattleAnimation(`-${damage} HP`, "damage");
+  // Battle Mode Functions. The server validates completed tasks and owns boss HP / XP.
+  async function handleBattleTaskComplete(task) {
+    try {
+      const response = await apiCall("/api/user/battle/task", {
+        method: "POST",
+        body: JSON.stringify({ taskId: task._id })
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not update Battle Mode");
 
-    if (newBossHP === 0) {
-      defeatBoss();
-    }
+      setBossHP(result.battle.bossHP);
+      setBattleTasksCompleted(prev => prev + 1);
+      showBattleAnimation(`-${result.damage} HP`, "damage");
+      if (result.xp !== undefined) setUserPoints(result.xp);
+      if (result.level !== undefined) setUserLevel(result.level);
 
-    if (Math.random() > 0.7) {
-      const playerDamage = Math.floor(Math.random() * 10) + 5;
-      setPlayerHP(prev => Math.max(0, prev - playerDamage));
-      showBattleAnimation(`-${playerDamage} HP`, "player-damage");
-    }
-  }
-
-  function defeatBoss() {
-    const boss = bosses[Math.min(currentBoss - 1, bosses.length - 1)];
-    showBattleAnimation(`🎉 BOSS DEFEATED! +${boss.reward} XP!`, "victory");
-    setUserPoints(prev => prev + boss.reward);
-    // Save the reward on the server so it is not lost after a refresh
-    apiCall("/api/user/boss-reward", { method: "POST", body: JSON.stringify({ bossIndex: currentBoss }) })
-      .then(res => res.json())
-      .then(u => {
-        if (u && u.xp !== undefined) {
-          setUserPoints(u.xp);
-          setUserLevel(u.level);
+      if (result.bossDefeated) {
+        showBattleAnimation(`🎉 BOSS DEFEATED! +${result.reward} XP!`, "victory");
+        setTotalBossesDefeated(result.battle.bossesDefeated);
+        if (result.completedAllBosses) {
+          setBattleMode(false);
+          showToast("🏆 YOU'RE THE ULTIMATE PRODUCTIVITY CHAMPION! 🏆", { duration: 9000 });
+        } else {
+          setCurrentBoss(result.battle.bossIndex);
+          setBossHP(result.battle.bossHP);
+          setPlayerHP(100);
+          setBattleTasksCompleted(0);
         }
-      })
-      .catch(() => {});
-    setTotalBossesDefeated(prev => prev + 1);
-    
-    setTimeout(() => {
-      if (currentBoss < bosses.length) {
-        setCurrentBoss(prev => prev + 1);
-        setBossHP(bosses[currentBoss].hp);
-        setPlayerHP(100);
-        setBattleTasksCompleted(0);
-      } else {
-        setBattleMode(false);
-        showToast("🏆 YOU'RE THE ULTIMATE PRODUCTIVITY CHAMPION! 🏆", { duration: 9000 });
       }
-    }, 2000);
+
+      if (Math.random() > 0.7) {
+        const playerDamage = Math.floor(Math.random() * 10) + 5;
+        setPlayerHP(prev => Math.max(0, prev - playerDamage));
+        showBattleAnimation(`-${playerDamage} HP`, "player-damage");
+      }
+    } catch (error) {
+      showToast(error.message || "Battle progress could not be saved", { duration: 6000 });
+    }
   }
 
-  function startBattleMode() {
-    setBattleMode(true);
-    setBossHP(bosses[0].hp);
-    setPlayerHP(100);
-    setBattleTasksCompleted(0);
-    setCurrentBoss(1);
+  async function startBattleMode() {
+    try {
+      const response = await apiCall("/api/user/battle/start", { method: "POST" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not start Battle Mode");
+
+      setBattleMode(true);
+      setCurrentBoss(result.battle.bossIndex);
+      setBossHP(result.battle.bossHP);
+      setPlayerHP(100);
+      setBattleTasksCompleted(0);
+      setTotalBossesDefeated(result.battle.bossesDefeated);
+    } catch (error) {
+      showToast(error.message || "Could not start Battle Mode", { duration: 6000 });
+    }
   }
 
   function showBattleAnimation(text, type) {
@@ -729,7 +730,7 @@ ${task.deleted ? `<div class="task-detail"><strong>Archived:</strong><span>${new
     if (battleMode && playerHP === 0) {
       showToast("💀 You were defeated! The boss battle restarts.", { duration: 5000 });
       setPlayerHP(100);
-      setBossHP(bosses[currentBoss - 1].hp);
+      // Keep the server-confirmed boss HP; completed-task damage is persistent.
       setBattleTasksCompleted(0);
     }
   }, [playerHP, battleMode]);
